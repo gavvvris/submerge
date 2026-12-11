@@ -51,8 +51,10 @@ export function detectKind(value: string): SourceKind {
   if (extractSubUrl(v)) return "sub"; // url or client deep-link
   if (/^happ:\/\//i.test(v)) return "happ"; // happ:// without an embedded url → decoder
   if (/^\s*\[Interface\]/m.test(v) && /(^|\n)\s*PrivateKey\s*=/i.test(v)) {
-    // WireGuard / AmneziaWG .conf (INI) — AWG when obfuscation params are present.
-    return /^\s*(Jc|Jmin|Jmax|S1|S2|S3|S4|H1|H2|H3|H4|Itime|I1|I2|I3|I4|I5|J1|J2|J3)\s*=/im.test(v)
+    // WireGuard / AmneziaWG .conf (INI) — AWG when v1/v1.5/v2/v3+ obfuscation params are present.
+    return /^\s*(Version|Jc|Jmin|Jmax|S1|S2|S3|S4|H1|H2|H3|H4|Itime|I1|I2|I3|I4|I5|J1|J2|J3|HeaderProtectionKey|ContentPaddingAddition|RekeyAfterTime|RekeyTimeout|RejectAfterTime|KeepaliveTimeout|MaxHandshakeAttempts|RandomTrailers|DisableCookies)\s*=/im.test(
+      v,
+    )
       ? "amneziawg"
       : "wireguard";
   }
@@ -79,16 +81,16 @@ export function parseVless(uri: string): ProxyConfig {
   const q = u.searchParams;
   const server = u.hostname;
   const port = Number(u.port) || 443; // port 0 → 443; no VPN provider uses port 0
-  const uuid = decodeURIComponent(u.username);
+  const uuid = decodeURIComponent(u.username).trim();
   if (!uuid) throw new Error("could not parse the UUID");
   const name = u.hash ? decodeURIComponent(u.hash.slice(1)) : `${server}:${port}`;
 
-  const security = q.get("security") || "none";
-  const net = q.get("type") || "tcp";
-  const sni = q.get("sni") || q.get("host") || server;
-  const fp = q.get("fp") || "chrome";
-  const flow = q.get("flow") || "";
-  const host = q.get("host") || "";
+  const security = (q.get("security") || "none").trim();
+  const net = (q.get("type") || "tcp").trim();
+  const sni = (q.get("sni") || q.get("host") || server).trim();
+  const fp = (q.get("fp") || "chrome").trim();
+  const flow = (q.get("flow") || "").trim();
+  const host = (q.get("host") || "").trim();
   const path = q.get("path") ? decodeURIComponent(q.get("path") as string) : "/";
 
   const p: Record<string, unknown> = {
@@ -105,8 +107,11 @@ export function parseVless(uri: string): ProxyConfig {
   if (security === "tls" || security === "reality") {
     p.tls = true;
     p.servername = sni;
-    if (security === "reality")
-      p["reality-opts"] = { "public-key": q.get("pbk") || "", "short-id": q.get("sid") || "" };
+    if (security === "reality") {
+      const pbk = (q.get("pbk") || "").trim();
+      const sid = (q.get("sid") || "").trim();
+      p["reality-opts"] = { "public-key": pbk, "short-id": sid };
+    }
   }
   if (net === "ws") p["ws-opts"] = { path, headers: { Host: host || sni } };
   else if (net === "grpc")
@@ -340,7 +345,10 @@ export function v2rayOutboundToMihomo(ob: any, remark?: string): ProxyConfig | n
       if (t.fingerprint) p["client-fingerprint"] = t.fingerprint;
       if (sec === "reality") {
         const r = ss.realitySettings || {};
-        p["reality-opts"] = { "public-key": r.publicKey || "", "short-id": r.shortId || "" };
+        p["reality-opts"] = {
+          "public-key": (r.publicKey || "").trim(),
+          "short-id": r.shortId == null ? "" : String(r.shortId).trim(),
+        };
       }
     }
     if (net === "ws")
@@ -493,8 +501,8 @@ export function singBoxOutboundToMihomo(ob: any): ProxyConfig | null {
     if (tls.utls?.fingerprint) p["client-fingerprint"] = tls.utls.fingerprint;
     if (tls.reality?.enabled)
       p["reality-opts"] = {
-        "public-key": tls.reality.public_key || "",
-        "short-id": tls.reality.short_id || "",
+        "public-key": (tls.reality.public_key || "").trim(),
+        "short-id": tls.reality.short_id == null ? "" : String(tls.reality.short_id).trim(),
       };
   }
   if (net === "ws")

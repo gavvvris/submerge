@@ -122,11 +122,15 @@ function normalizeWireguard(value: Record<string, unknown>): Record<string, unkn
 
 function validateProxy(value: unknown): ProxyConfig {
   const config = object(value);
+  const rawAwg = config["amnezia-wg-option"];
   const parsed = proxySchema.safeParse(
     config.type === "wireguard" ? normalizeWireguard(config) : config,
   );
   if (!parsed.success) throw new Error("Некорректный конфиг узла: нужны name, type, server и port");
   const proxy = parsed.data;
+  if (proxy.type === "wireguard" && rawAwg && typeof rawAwg === "object") {
+    (proxy as Record<string, unknown>)["amnezia-wg-option"] = rawAwg;
+  }
   if (!nativeTypes.has(proxy.type))
     throw new Error(`Не поддерживается протокол узла: ${proxy.type}`);
   const target = endpoint(proxy.server, proxy.port);
@@ -144,12 +148,14 @@ function validateProxy(value: unknown): ProxyConfig {
       .object({
         "public-key": z.string().regex(/^[A-Za-z0-9_-]{43}$/),
         "short-id": z
-          .string()
-          .regex(/^(?:[0-9a-fA-F]{2}){0,8}$/)
+          .union([z.string(), z.number()])
+          .transform((v) => String(v))
+          .pipe(z.string().regex(/^(?:[0-9a-fA-F]{2}){0,8}$/))
           .default(""),
       })
       .safeParse(proxy["reality-opts"]);
     if (!reality.success) throw new Error("Некорректные publicKey или shortId Reality");
+    proxy["reality-opts"] = reality.data;
     if (proxy.tls !== true) throw new Error("Reality требует TLS");
   }
   return proxy;
@@ -221,7 +227,7 @@ function xray(candidate: Candidate): ProxyConfig {
     if (security === "reality")
       proxy["reality-opts"] = {
         "public-key": tls.publicKey ?? tls.password,
-        "short-id": tls.shortId ?? "",
+        "short-id": tls.shortId == null ? "" : String(tls.shortId),
       };
   }
   if (network === "ws") {
