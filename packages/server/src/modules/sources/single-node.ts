@@ -80,6 +80,17 @@ function candidates(value: unknown, name?: unknown): Candidate[] {
 function normalizeWireguard(value: Record<string, unknown>): Record<string, unknown> {
   const ipv4 = z.union([z.ipv4(), z.cidrv4()]);
   const ipv6 = z.union([z.ipv6(), z.cidrv6()]);
+  let mtu: number | undefined;
+  if (value.mtu !== undefined) {
+    const parsedMtu = z
+      .union([z.number(), z.string().regex(/^\d+$/)])
+      .pipe(z.coerce.number<string | number>().int().min(576).max(9000))
+      .safeParse(value.mtu);
+    if (!parsedMtu.success) {
+      throw new Error("WireGuard: некорректный mtu (допустимо целое число 576–9000)");
+    }
+    mtu = parsedMtu.data;
+  }
   if (value.ip === undefined && value.ipv6 === undefined)
     throw new Error("WireGuard: нужен локальный ip или ipv6");
   if (
@@ -115,6 +126,7 @@ function normalizeWireguard(value: Record<string, unknown>): Record<string, unkn
   const target = endpoint(peer.server, peer.port);
   return {
     ...value,
+    ...(mtu === undefined ? {} : { mtu }),
     ...target,
     ...(value.peers === undefined ? {} : { peers: [{ ...peer, ...target }] }),
   };

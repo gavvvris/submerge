@@ -184,7 +184,15 @@ export function parseWireguardConf(text: string): ProxyConfig {
   if (allowed) p["allowed-ips"] = allowed;
   const dns = list(iface.dns);
   if (dns) p.dns = dns;
-  if (iface.mtu) p.mtu = Number(iface.mtu);
+  if (iface.mtu != null && iface.mtu !== "") {
+    const mtu = Number(iface.mtu.trim());
+    if (Number.isInteger(mtu) && mtu >= 576 && mtu <= 9000) {
+      p.mtu = mtu;
+    }
+  } else if (hasAwg) {
+    // AmneziaWG adds ~80-160 bytes of obfuscation overhead; 1280 prevents UDP fragmentation
+    p.mtu = 1280;
+  }
   if (peer.persistentkeepalive) {
     // Support both single integer ("25") and range ("25-35" -> lower bound 25)
     const kaMatch = peer.persistentkeepalive.match(/^(\d+)/);
